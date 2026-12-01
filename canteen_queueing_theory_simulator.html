@@ -1,0 +1,1856 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Canteen Queueing Theory Simulator (DES)</title>
+  <style>
+    /* ==========================================================================
+       DESIGN TOKENS & RESET (Zero External Dependencies)
+       ========================================================================== */
+    :root {
+      --bg-app: #0f172a;
+      --bg-panel: #1e293b;
+      --bg-card: #273549;
+      --bg-input: #0f172a;
+      --border-subtle: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.3);
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --accent-soft: rgba(56, 189, 248, 0.15);
+      --success: #22c55e;
+      --warning: #eab308;
+      --danger: #ef4444;
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 6px;
+      --shadow-card: 0 10px 25px -5px rgba(0, 0, 0, 0.35);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg-app: #f1f5f9;
+        --bg-panel: #ffffff;
+        --bg-card: #f8fafc;
+        --bg-input: #e2e8f0;
+        --border-subtle: rgba(15, 23, 42, 0.1);
+        --border-strong: rgba(15, 23, 42, 0.2);
+        --text-primary: #0f172a;
+        --text-secondary: #475569;
+        --text-muted: #64748b;
+        --accent: #0284c7;
+        --accent-hover: #0369a1;
+        --accent-soft: rgba(2, 132, 199, 0.12);
+        --shadow-card: 0 4px 20px -2px rgba(15, 23, 42, 0.08);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      line-height: 1.5;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    /* ==========================================================================
+       HEADER & LAYOUT
+       ========================================================================== */
+    header {
+      background-color: var(--bg-panel);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 0.9rem 1.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), #6366f1);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-weight: 800;
+      font-size: 1rem;
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      font-size: 1.1rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+
+    /* Playback Controls Bar */
+    .playback-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .sim-clock {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      padding: 0.42rem 0.75rem;
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      margin-right: 0.25rem;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card);
+      color: var(--text-primary);
+      padding: 0.45rem 0.85rem;
+      border-radius: var(--radius-sm);
+      font-size: 0.82rem;
+      font-weight: 600;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      touch-action: manipulation;
+    }
+
+    button:hover {
+      border-color: var(--border-strong);
+      filter: brightness(1.06);
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: transparent;
+    }
+
+    button.active-speed {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .speed-group {
+      display: inline-flex;
+      background: var(--bg-card);
+      border-radius: var(--radius-sm);
+      padding: 2px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .speed-group button {
+      border: none;
+      background: transparent;
+      padding: 0.35rem 0.6rem;
+      border-radius: 4px;
+    }
+
+    .speed-group button.active-speed {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    /* Main Responsive Grid */
+    main {
+      width: 100%;
+      max-width: 1520px;
+      margin: 0 auto;
+      padding: 1.25rem;
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 1.25rem;
+      flex: 1;
+    }
+
+    @media (max-width: 1024px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* ==========================================================================
+       CARDS & CONTROL PANEL
+       ========================================================================== */
+    .panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 1.2rem;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 1.15rem;
+    }
+
+    .panel-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .control-group {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 0.9rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+    }
+
+    .control-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .control-label {
+      font-size: 0.85rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .control-value {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 0.15rem 0.5rem;
+      border-radius: 4px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 6px;
+      border-radius: 999px;
+    }
+
+    .range-hints {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+    }
+
+    /* Segmented Toggle for Queue Topology */
+    .segmented-control {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.4rem;
+      background: var(--bg-panel);
+      padding: 0.3rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .segmented-control button {
+      justify-content: center;
+      border: none;
+      background: transparent;
+      padding: 0.5rem;
+      font-size: 0.8rem;
+    }
+
+    .segmented-control button.selected {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    /* Traffic Intensity Badge (Rho) */
+    .rho-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.75rem 0.9rem;
+      border-radius: var(--radius-md);
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.82rem;
+    }
+
+    .rho-status {
+      font-weight: 700;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+    }
+
+    /* ==========================================================================
+       QUEUEING THEORY TOOLTIPS (CSS-Only + Accessible)
+       ========================================================================== */
+    .tooltip-trigger {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.7rem;
+      font-weight: 800;
+      cursor: help;
+      flex-shrink: 0;
+    }
+
+    .tooltip-box {
+      visibility: hidden;
+      opacity: 0;
+      position: absolute;
+      bottom: calc(100% + 8px);
+      left: 50%;
+      transform: translateX(-50%) translateY(4px);
+      width: 240px;
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: var(--radius-sm);
+      padding: 0.65rem 0.75rem;
+      font-size: 0.76rem;
+      font-weight: 400;
+      line-height: 1.4;
+      box-shadow: 0 12px 24px rgba(0, 0, 0, 0.45);
+      z-index: 50;
+      pointer-events: none;
+      transition: opacity 0.16s ease, transform 0.16s ease;
+      text-align: left;
+    }
+
+    .tooltip-box strong {
+      color: #38bdf8;
+      display: block;
+      margin-bottom: 2px;
+    }
+
+    .tooltip-trigger:hover .tooltip-box,
+    .tooltip-trigger:focus .tooltip-box {
+      visibility: visible;
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ==========================================================================
+       VISUALIZATION & METRICS WORKSPACE
+       ========================================================================== */
+    .workspace {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      min-width: 0;
+    }
+
+    .canvas-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 1rem;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .canvas-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.9rem;
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .canvas-wrapper {
+      position: relative;
+      width: 100%;
+      height: 390px;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      border: 1px solid var(--border-subtle);
+      background: #0b1220;
+    }
+
+    @media (max-width: 640px) {
+      .canvas-wrapper {
+        height: 320px;
+      }
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* KPI Metrics Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.9rem;
+    }
+
+    @media (max-width: 900px) {
+      .kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    .kpi-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 0.95rem 1rem;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+    }
+
+    .kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .kpi-value {
+      font-family: var(--font-mono);
+      font-size: 1.5rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .kpi-sub {
+      font-size: 0.73rem;
+      color: var(--text-muted);
+    }
+
+    /* Bottom Analytics Row: Counter Utilization + Real-Time Chart */
+    .analytics-grid {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 1.25rem;
+    }
+
+    @media (max-width: 900px) {
+      .analytics-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .util-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .util-row {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+    }
+
+    .util-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .util-track {
+      width: 100%;
+      height: 8px;
+      background: var(--bg-card);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .util-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 999px;
+      transition: width 0.2s ease, background-color 0.2s ease;
+    }
+
+    .chart-wrapper {
+      width: 100%;
+      height: 185px;
+      position: relative;
+    }
+  </style>
+</head>
+<body>
+  <!-- ========================================================================
+       TOP HEADER & PLAYBACK CONTROLS
+       ======================================================================== -->
+  <header>
+    <div class="brand">
+      <div class="brand-icon">M/G/c</div>
+      <div>
+        <h1>Canteen Queueing System Simulator</h1>
+        <p>Discrete-Event Simulation (DES) &amp; Real-Time Operations Dashboard</p>
+      </div>
+    </div>
+
+    <div class="playback-bar">
+      <div class="sim-clock" id="simClock" title="Simulated elapsed canteen time">00:00:00</div>
+      <button id="btnPlay" class="primary" aria-label="Play Simulation">&#9654; Play</button>
+      <button id="btnPause" aria-label="Pause Simulation">&#10074;&#10074; Pause</button>
+      <button id="btnReset" aria-label="Reset Simulation">&#8634; Reset</button>
+      <div class="speed-group" role="group" aria-label="Simulation Speed">
+        <button data-speed="1" class="active-speed">1x</button>
+        <button data-speed="2">2x</button>
+        <button data-speed="5">5x</button>
+        <button data-speed="10">10x</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       MAIN CONTENT GRID
+       ======================================================================== -->
+  <main>
+    <!-- LEFT SIDEBAR: REAL-TIME SIMULATION PARAMETERS -->
+    <aside class="panel" aria-label="Simulation Parameters">
+      <div class="panel-title">
+        <span>System Parameters</span>
+        <span class="tooltip-trigger" tabindex="0">?
+          <span class="tooltip-box">
+            <strong>Kendall's Notation (M/G/c)</strong>
+            Models Poisson customer arrivals (M), variable service durations (G), and <em>c</em> parallel canteen counters.
+          </span>
+        </span>
+      </div>
+
+      <!-- Queue Topology Toggle -->
+      <div class="control-group">
+        <div class="control-header">
+          <span class="control-label">
+            Queue Topology
+            <span class="tooltip-trigger" tabindex="0">?
+              <span class="tooltip-box">
+                <strong>Serpentine vs. Parallel</strong>
+                A single serpentine line feeds the next free counter (eliminating "slow line" luck and reducing wait variance). Parallel lines assign customers to the shortest queue upon entry.
+              </span>
+            </span>
+          </span>
+        </div>
+        <div class="segmented-control" id="topologyToggle">
+          <button type="button" data-mode="serpentine" class="selected">Single Serpentine</button>
+          <button type="button" data-mode="parallel">Multiple Parallel</button>
+        </div>
+      </div>
+
+      <!-- Arrival Rate Slider -->
+      <div class="control-group">
+        <div class="control-header">
+          <label class="control-label" for="sliderArrival">
+            Arrival Rate (&lambda;)
+            <span class="tooltip-trigger" tabindex="0">?
+              <span class="tooltip-box">
+                <strong>Poisson Arrival Process (&lambda;)</strong>
+                Average customers entering per minute. Inter-arrival times follow an exponential distribution, creating realistic random bursts.
+              </span>
+            </span>
+          </label>
+          <span class="control-value" id="valArrival">6.0 / min</span>
+        </div>
+        <input type="range" id="sliderArrival" min="1" max="15" step="0.5" value="6" />
+        <div class="range-hints">
+          <span>1/min (Quiet)</span>
+          <span>15/min (Lunch Rush)</span>
+        </div>
+      </div>
+
+      <!-- Average Service Time Slider -->
+      <div class="control-group">
+        <div class="control-header">
+          <label class="control-label" for="sliderService">
+            Avg Service Time (1/&mu;)
+            <span class="tooltip-trigger" tabindex="0">?
+              <span class="tooltip-box">
+                <strong>Service Duration &amp; Variance</strong>
+                Mean time to prepare/pay for a meal, sampled with &plusmn;35% random variance around the selected mean.
+              </span>
+            </span>
+          </label>
+          <span class="control-value" id="valService">30 sec</span>
+        </div>
+        <input type="range" id="sliderService" min="10" max="90" step="5" value="30" />
+        <div class="range-hints">
+          <span>10s (Grab &amp; Go)</span>
+          <span>90s (Made to Order)</span>
+        </div>
+      </div>
+
+      <!-- Active Service Counters Slider -->
+      <div class="control-group">
+        <div class="control-header">
+          <label class="control-label" for="sliderCounters">
+            Active Counters (c)
+            <span class="tooltip-trigger" tabindex="0">?
+              <span class="tooltip-box">
+                <strong>Server Capacity (c &times; &mu;)</strong>
+                Total system service capacity equals active counters multiplied by each counter's service rate.
+              </span>
+            </span>
+          </label>
+          <span class="control-value" id="valCounters">3 Counters</span>
+        </div>
+        <input type="range" id="sliderCounters" min="1" max="5" step="1" value="3" />
+        <div class="range-hints">
+          <span>1 Counter</span>
+          <span>5 Counters</span>
+        </div>
+      </div>
+
+      <!-- Traffic Intensity Indicator -->
+      <div class="rho-banner">
+        <span class="control-label">
+          Traffic Intensity (&rho;)
+          <span class="tooltip-trigger" tabindex="0">?
+            <span class="tooltip-box">
+              <strong>Utilization Factor (&rho; = &lambda; / c&mu;)</strong>
+              If &rho; &lt; 1.0, queues remain stable. If &rho; &ge; 1.0, arrivals exceed capacity and queues grow without bound!
+            </span>
+          </span>
+        </span>
+        <span id="rhoBadge" class="rho-status">&rho; = 1.00</span>
+      </div>
+    </aside>
+
+    <!-- RIGHT WORKSPACE: CANVAS & LIVE METRICS -->
+    <section class="workspace">
+      <!-- Top-Down 2D Canteen Simulation Canvas -->
+      <div class="canvas-card">
+        <div class="canvas-header">
+          <div class="panel-title">Live Floorplan Simulation</div>
+          <div class="legend">
+            <span class="legend-item"><span class="dot" style="background:#22c55e;"></span>&lt; 30s Wait</span>
+            <span class="legend-item"><span class="dot" style="background:#eab308;"></span>30s–90s Wait</span>
+            <span class="legend-item"><span class="dot" style="background:#ef4444;"></span>&gt; 90s Wait</span>
+            <span class="legend-item"><span class="dot" style="background:#38bdf8;"></span>Being Served</span>
+          </div>
+        </div>
+        <div class="canvas-wrapper">
+          <canvas id="canteenCanvas"></canvas>
+        </div>
+      </div>
+
+      <!-- 4 Core KPI Cards -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span>Current Queue Length</span>
+            <span class="tooltip-trigger" tabindex="0">?
+              <span class="tooltip-box">
+                <strong>Queue Length (L<sub>q</sub>)</strong>
+                Number of customers currently waiting in line (excluding customers actively being served at counters).
+              </span>
+            </span>
+          </div>
+          <div class="kpi-value" id="kpiQueueLen">0</div>
+          <div class="kpi-sub" id="kpiInSystem">0 total inside canteen</div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span>Customers Served</span>
+            <span class="tooltip-trigger" tabindex="0">?
+              <span class="tooltip-box">
+                <strong>Throughput (X)</strong>
+                Total customers who completed service and exited, alongside empirical throughput per minute.
+              </span>
+            </span>
+          </div>
+          <div class="kpi-value" id="kpiServed">0</div>
+          <div class="kpi-sub" id="kpiThroughput">0.0 / min effective rate</div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span>Average Wait Time</span>
+            <span class="tooltip-trigger" tabindex="0">?
+              <span class="tooltip-box">
+                <strong>Mean Queue Wait (W<sub>q</sub>)</strong>
+                Average time spent waiting before reaching a counter. Related to queue length via Little's Law (L<sub>q</sub> = &lambda;W<sub>q</sub>).
+              </span>
+            </span>
+          </div>
+          <div class="kpi-value" id="kpiAvgWait">0.0s</div>
+          <div class="kpi-sub" id="kpiLittlesLaw">Little's Law L<sub>q</sub> est: 0.0</div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span>Max Wait Time</span>
+            <span class="tooltip-trigger" tabindex="0">?
+              <span class="tooltip-box">
+                <strong>Tail Latency / Worst Wait</strong>
+                Longest wait experienced by any customer so far (including anyone currently waiting in line).
+              </span>
+            </span>
+          </div>
+          <div class="kpi-value" id="kpiMaxWait">0.0s</div>
+          <div class="kpi-sub">Peak customer delay</div>
+        </div>
+      </div>
+
+      <!-- Counter Utilization & Scrolling Queue Chart -->
+      <div class="analytics-grid">
+        <div class="panel">
+          <div class="panel-title">
+            <span>Counter Utilization</span>
+            <span class="tooltip-trigger" tabindex="0">?
+              <span class="tooltip-box">
+                <strong>Server Utilization</strong>
+                Percentage of simulated time each active counter spends serving customers vs. sitting idle.
+              </span>
+            </span>
+          </div>
+          <div class="util-list" id="utilContainer"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">
+            <span>Queue Length Over Time</span>
+            <span class="kpi-sub" id="chartHorizon">Last 5 simulated minutes</span>
+          </div>
+          <div class="chart-wrapper">
+            <canvas id="queueChartCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ========================================================================
+       DISCRETE-EVENT SIMULATION ENGINE, RENDERER & DASHBOARD LOGIC
+       ======================================================================== -->
+  <script>
+    (() => {
+      'use strict';
+
+      /**
+       * ======================================================================
+       * 1. DISCRETE-EVENT SIMULATION (DES) ENGINE
+       * ======================================================================
+       * Uses a priority-ordered Future Event List (FEL) to process exact
+       * stochastic events (ARRIVAL, SERVICE_COMPLETE) in simulated seconds,
+       * decoupled from browser frame rate for accuracy at 1x–10x speeds.
+       */
+      class MinEventHeap {
+        constructor() {
+          this.events = [];
+        }
+        push(event) {
+          this.events.push(event);
+          let i = this.events.length - 1;
+          while (i > 0) {
+            const p = (i - 1) >> 1;
+            if (this.events[p].time <= this.events[i].time) break;
+            [this.events[p], this.events[i]] = [this.events[i], this.events[p]];
+            i = p;
+          }
+        }
+        peek() {
+          return this.events[0] || null;
+        }
+        pop() {
+          if (this.events.length === 0) return null;
+          const top = this.events[0];
+          const bottom = this.events.pop();
+          if (this.events.length > 0) {
+            this.events[0] = bottom;
+            let i = 0;
+            const len = this.events.length;
+            while (true) {
+              let smallest = i;
+              const l = (i << 1) + 1;
+              const r = l + 1;
+              if (l < len && this.events[l].time < this.events[smallest].time) smallest = l;
+              if (r < len && this.events[r].time < this.events[smallest].time) smallest = r;
+              if (smallest === i) break;
+              [this.events[i], this.events[smallest]] = [this.events[smallest], this.events[i]];
+              i = smallest;
+            }
+          }
+          return top;
+        }
+        clear() {
+          this.events.length = 0;
+        }
+      }
+
+      class CanteenSimulation {
+        constructor() {
+          // Configurable parameters
+          this.arrivalRatePerMin = 6.0; // lambda (customers / min)
+          this.avgServiceSec = 30.0;    // 1 / mu (seconds)
+          this.numCounters = 3;         // c (1..5)
+          this.queueMode = 'serpentine'; // 'serpentine' | 'parallel'
+
+          // Playback state
+          this.isRunning = true;
+          this.speedMultiplier = 1;
+          this.simTime = 0; // simulated seconds
+
+          // DES Event Queue
+          this.fel = new MinEventHeap();
+          this.nextCustomerId = 1;
+
+          // Entities
+          this.counters = [];       // Max 5 counter objects
+          this.serpentineQueue = []; // Used when queueMode === 'serpentine'
+          this.parallelQueues = [[], [], [], [], []]; // Used when queueMode === 'parallel'
+          this.exitingCustomers = []; // Visual entities walking from counter to exit
+
+          // Metrics & Telemetry
+          this.totalServed = 0;
+          this.totalWaitTime = 0;
+          this.maxWaitTime = 0;
+          this.history = []; // { t, qLen }
+          this.lastSampleTime = -1;
+
+          this.reset();
+        }
+
+        reset() {
+          this.simTime = 0;
+          this.fel.clear();
+          this.nextCustomerId = 1;
+          this.serpentineQueue = [];
+          this.parallelQueues = [[], [], [], [], []];
+          this.exitingCustomers = [];
+          this.totalServed = 0;
+          this.totalWaitTime = 0;
+          this.maxWaitTime = 0;
+          this.history = [{ t: 0, qLen: 0 }];
+          this.lastSampleTime = 0;
+
+          // Initialize 5 physical counter slots (first `numCounters` are active)
+          this.counters = Array.from({ length: 5 }, (_, idx) => ({
+            id: idx,
+            active: idx < this.numCounters,
+            customer: null,
+            serviceStartTime: 0,
+            serviceEndTime: 0,
+            busyTimeAccumulated: 0
+          }));
+
+          // Schedule first arrival immediately near t=0.5s so user sees action right away
+          this.scheduleNextArrival(0.5);
+        }
+
+        // Exponential inter-arrival time (Poisson process)
+        sampleInterArrivalSec() {
+          const lambdaPerSec = this.arrivalRatePerMin / 60;
+          const u = Math.max(1e-7, 1 - Math.random());
+          return -Math.log(u) / lambdaPerSec;
+        }
+
+        // Service time with bounded random variance (+/- 35% triangular/uniform mix, min 3s)
+        sampleServiceDurationSec() {
+          const variance = 0.35;
+          const factor = 1 + ((Math.random() + Math.random() - 1) * variance);
+          return Math.max(3, this.avgServiceSec * factor);
+        }
+
+        scheduleNextArrival(forcedDelay = null) {
+          const delay = forcedDelay !== null ? forcedDelay : this.sampleInterArrivalSec();
+          this.fel.push({
+            time: this.simTime + delay,
+            type: 'ARRIVAL'
+          });
+        }
+
+        setNumCounters(newCount) {
+          const oldCount = this.numCounters;
+          this.numCounters = newCount;
+
+          for (let i = 0; i < 5; i++) {
+            this.counters[i].active = i < newCount;
+          }
+
+          // If counters were deactivated, move any customers waiting in deactivated parallel lines
+          if (newCount < oldCount && this.queueMode === 'parallel') {
+            for (let i = newCount; i < oldCount; i++) {
+              while (this.parallelQueues[i].length > 0) {
+                const displaced = this.parallelQueues[i].shift();
+                const targetIdx = this.findShortestParallelQueue();
+                this.parallelQueues[targetIdx].push(displaced);
+              }
+            }
+          }
+
+          // If new counters opened, immediately pull waiting customers into idle active counters
+          this.tryDispatchWaitingCustomers();
+        }
+
+        setQueueMode(mode) {
+          if (this.queueMode === mode) return;
+          this.queueMode = mode;
+
+          if (mode === 'serpentine') {
+            // Merge all parallel queues sorted by arrivalTime into single serpentine queue
+            const merged = [];
+            for (let i = 0; i < 5; i++) {
+              merged.push(...this.parallelQueues[i]);
+              this.parallelQueues[i] = [];
+            }
+            merged.sort((a, b) => a.arrivalTime - b.arrivalTime);
+            this.serpentineQueue = merged;
+          } else {
+            // Distribute serpentine queue across active parallel queues round-robin
+            let idx = 0;
+            while (this.serpentineQueue.length > 0) {
+              const cust = this.serpentineQueue.shift();
+              this.parallelQueues[idx % this.numCounters].push(cust);
+              idx++;
+            }
+          }
+          this.tryDispatchWaitingCustomers();
+        }
+
+        findShortestParallelQueue() {
+          let bestIdx = 0;
+          let bestLoad = Infinity;
+          for (let i = 0; i < this.numCounters; i++) {
+            // Count queue length + 1 if counter is currently occupied
+            const load = this.parallelQueues[i].length + (this.counters[i].customer ? 1 : 0);
+            if (load < bestLoad) {
+              bestLoad = load;
+              bestIdx = i;
+            }
+          }
+          return bestIdx;
+        }
+
+        getCurrentQueueLength() {
+          if (this.queueMode === 'serpentine') {
+            return this.serpentineQueue.length;
+          }
+          let sum = 0;
+          for (let i = 0; i < this.numCounters; i++) {
+            sum += this.parallelQueues[i].length;
+          }
+          return sum;
+        }
+
+        getActiveServingCount() {
+          let count = 0;
+          for (const c of this.counters) {
+            if (c.customer) count++;
+          }
+          return count;
+        }
+
+        // Advance simulation clock by dt simulated seconds
+        step(dtSim) {
+          if (!this.isRunning || dtSim <= 0) return;
+
+          const targetTime = this.simTime + dtSim;
+
+          while (this.fel.peek() && this.fel.peek().time <= targetTime) {
+            const event = this.fel.pop();
+            const delta = event.time - this.simTime;
+            this.accumulateBusyTime(delta);
+            this.simTime = event.time;
+
+            if (event.type === 'ARRIVAL') {
+              this.handleArrival();
+            } else if (event.type === 'SERVICE_COMPLETE') {
+              this.handleServiceComplete(event.counterId, event.customerId);
+            }
+          }
+
+          // Advance remaining fraction of step
+          const remaining = targetTime - this.simTime;
+          if (remaining > 0) {
+            this.accumulateBusyTime(remaining);
+            this.simTime = targetTime;
+          }
+
+          // Sample time-series history every 1 simulated second
+          if (Math.floor(this.simTime) > this.lastSampleTime) {
+            this.lastSampleTime = Math.floor(this.simTime);
+            this.history.push({
+              t: this.simTime,
+              qLen: this.getCurrentQueueLength()
+            });
+            // Keep last 300 seconds (5 simulated minutes)
+            while (this.history.length > 305) {
+              this.history.shift();
+            }
+          }
+        }
+
+        accumulateBusyTime(delta) {
+          if (delta <= 0) return;
+          for (const c of this.counters) {
+            if (c.customer !== null) {
+              c.busyTimeAccumulated += delta;
+            }
+          }
+        }
+
+        handleArrival() {
+          // Schedule next Poisson arrival
+          this.scheduleNextArrival();
+
+          const customer = {
+            id: this.nextCustomerId++,
+            arrivalTime: this.simTime,
+            serviceStartTime: null,
+            // Visual interpolation coordinates (start at canteen entrance)
+            x: 70,
+            y: 260,
+            targetX: 70,
+            targetY: 260,
+            state: 'QUEUING',
+            assignedCounter: -1
+          };
+
+          if (this.queueMode === 'serpentine') {
+            this.serpentineQueue.push(customer);
+          } else {
+            const qIdx = this.findShortestParallelQueue();
+            this.parallelQueues[qIdx].push(customer);
+          }
+
+          this.tryDispatchWaitingCustomers();
+        }
+
+        tryDispatchWaitingCustomers() {
+          if (this.queueMode === 'serpentine') {
+            for (let i = 0; i < this.numCounters; i++) {
+              const counter = this.counters[i];
+              if (counter.active && counter.customer === null && this.serpentineQueue.length > 0) {
+                const nextCust = this.serpentineQueue.shift();
+                this.assignCustomerToCounter(nextCust, counter);
+              }
+            }
+          } else {
+            for (let i = 0; i < this.numCounters; i++) {
+              const counter = this.counters[i];
+              if (counter.active && counter.customer === null && this.parallelQueues[i].length > 0) {
+                const nextCust = this.parallelQueues[i].shift();
+                this.assignCustomerToCounter(nextCust, counter);
+              }
+            }
+          }
+        }
+
+        assignCustomerToCounter(customer, counter) {
+          const waitDuration = Math.max(0, this.simTime - customer.arrivalTime);
+          this.totalWaitTime += waitDuration;
+          if (waitDuration > this.maxWaitTime) {
+            this.maxWaitTime = waitDuration;
+          }
+
+          const serviceDuration = this.sampleServiceDurationSec();
+          customer.serviceStartTime = this.simTime;
+          customer.state = 'SERVING';
+          customer.assignedCounter = counter.id;
+
+          counter.customer = customer;
+          counter.serviceStartTime = this.simTime;
+          counter.serviceEndTime = this.simTime + serviceDuration;
+
+          this.fel.push({
+            time: counter.serviceEndTime,
+            type: 'SERVICE_COMPLETE',
+            counterId: counter.id,
+            customerId: customer.id
+          });
+        }
+
+        handleServiceComplete(counterId, customerId) {
+          const counter = this.counters[counterId];
+          if (!counter || !counter.customer || counter.customer.id !== customerId) return;
+
+          const finishedCust = counter.customer;
+          finishedCust.state = 'EXITING';
+          this.exitingCustomers.push(finishedCust);
+
+          counter.customer = null;
+          this.totalServed++;
+
+          // Pull next waiting customer if available
+          this.tryDispatchWaitingCustomers();
+        }
+      }
+
+      /**
+       * ======================================================================
+       * 2. TOP-DOWN 2D CANVAS RENDERER
+       * ======================================================================
+       */
+      class CanteenRenderer {
+        constructor(canvas, sim) {
+          this.canvas = canvas;
+          this.ctx = canvas.getContext('2d');
+          this.sim = sim;
+          this.width = 800;
+          this.height = 390;
+          this.resize();
+        }
+
+        resize() {
+          const rect = this.canvas.parentElement.getBoundingClientRect();
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          this.width = Math.max(320, rect.width);
+          this.height = Math.max(260, rect.height);
+          this.canvas.width = Math.floor(this.width * dpr);
+          this.canvas.height = Math.floor(this.height * dpr);
+          this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        // Smooth color gradient from Green (0s) -> Yellow (45s) -> Red (90s+)
+        getWaitColor(waitSec) {
+          if (waitSec < 30) {
+            const t = waitSec / 30;
+            return this.lerpColor('#22c55e', '#eab308', t * 0.5);
+          } else if (waitSec < 90) {
+            const t = (waitSec - 30) / 60;
+            return this.lerpColor('#eab308', '#ef4444', t);
+          }
+          return '#ef4444';
+        }
+
+        lerpColor(hexA, hexB, t) {
+          const a = parseInt(hexA.slice(1), 16);
+          const b = parseInt(hexB.slice(1), 16);
+          const rA = (a >> 16) & 255, gA = (a >> 8) & 255, bA = a & 255;
+          const rB = (b >> 16) & 255, gB = (b >> 8) & 255, bB = b & 255;
+          const r = Math.round(rA + (rB - rA) * t);
+          const g = Math.round(gA + (gB - gA) * t);
+          const bl = Math.round(bA + (bB - bA) * t);
+          return `rgb(${r}, ${g}, ${bl})`;
+        }
+
+        // Compute spatial coordinates for layout zones
+        getLayout() {
+          const w = this.width;
+          const h = this.height;
+          const entrance = { x: 46, y: h * 0.72 };
+          const exit = { x: w - 46, y: h * 0.22 };
+
+          // 5 Service counters arranged vertically along right-center
+          const counterX = w * 0.68;
+          const topMargin = 48;
+          const bottomMargin = 42;
+          const usableH = h - topMargin - bottomMargin;
+          const counterPositions = Array.from({ length: 5 }, (_, i) => ({
+            x: counterX,
+            y: topMargin + (usableH / 4) * i
+          }));
+
+          return { w, h, entrance, exit, counterX, counterPositions };
+        }
+
+        // Compute exact target position along serpentine switchback path
+        getSerpentineSlotPosition(index, layout) {
+          const leftBound = 125;
+          const rightBound = layout.counterX - 75;
+          const laneWidth = Math.max(120, rightBound - leftBound);
+          const topY = 64;
+          const bottomY = layout.h - 54;
+          const rows = 4;
+          const rowGap = (bottomY - topY) / (rows - 1);
+          const spacing = 24;
+
+          const itemsPerRow = Math.max(4, Math.floor(laneWidth / spacing));
+          const row = Math.min(rows - 1, Math.floor(index / itemsPerRow));
+          const colInRow = index % itemsPerRow;
+
+          // Row 0 is closest to counters (right-to-left), alternating switchback
+          const progress = Math.min(1, colInRow / itemsPerRow);
+          const x = row % 2 === 0
+            ? rightBound - progress * laneWidth
+            : leftBound + progress * laneWidth;
+          const y = topY + row * rowGap;
+
+          return { x, y };
+        }
+
+        updateAndDraw(dtReal) {
+          const ctx = this.ctx;
+          const layout = this.getLayout();
+          const { w, h, entrance, exit, counterPositions } = layout;
+
+          // 1. Background Floor Grid
+          ctx.fillStyle = '#0b1220';
+          ctx.fillRect(0, 0, w, h);
+
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
+          ctx.lineWidth = 1;
+          const gridStep = 28;
+          for (let gx = 0; gx < w; gx += gridStep) {
+            ctx.beginPath();
+            ctx.moveTo(gx, 0);
+            ctx.lineTo(gx, h);
+            ctx.stroke();
+          }
+          for (let gy = 0; gy < h; gy += gridStep) {
+            ctx.beginPath();
+            ctx.moveTo(0, gy);
+            ctx.lineTo(w, gy);
+            ctx.stroke();
+          }
+
+          // 2. Draw Entrance & Exit Doors
+          this.drawZoneBadge(entrance.x, entrance.y, 'ENTRANCE', '#22c55e');
+          this.drawZoneBadge(exit.x, exit.y, 'EXIT', '#38bdf8');
+
+          // 3. Draw Queue Stanchions / Lane Guides
+          this.drawQueueGuides(layout);
+
+          // 4. Draw Service Counters & Progress Bars
+          for (let i = 0; i < 5; i++) {
+            const pos = counterPositions[i];
+            const counter = this.sim.counters[i];
+            this.drawCounter(pos.x, pos.y, i + 1, counter);
+          }
+
+          // 5. Update Positions & Draw Queuing Customers
+          const lerpFactor = Math.min(1, dtReal * 10 * Math.max(1, Math.sqrt(this.sim.speedMultiplier)));
+
+          if (this.sim.queueMode === 'serpentine') {
+            this.sim.serpentineQueue.forEach((cust, idx) => {
+              const slot = this.getSerpentineSlotPosition(idx, layout);
+              cust.targetX = slot.x;
+              cust.targetY = slot.y;
+              cust.x += (cust.targetX - cust.x) * lerpFactor;
+              cust.y += (cust.targetY - cust.y) * lerpFactor;
+              const waitSec = this.sim.simTime - cust.arrivalTime;
+              this.drawCustomer(cust.x, cust.y, this.getWaitColor(waitSec), waitSec);
+            });
+          } else {
+            for (let cIdx = 0; cIdx < this.sim.numCounters; cIdx++) {
+              const queue = this.sim.parallelQueues[cIdx];
+              const counterPos = counterPositions[cIdx];
+              queue.forEach((cust, qPos) => {
+                cust.targetX = counterPos.x - 56 - qPos * 23;
+                cust.targetY = counterPos.y;
+                cust.x += (cust.targetX - cust.x) * lerpFactor;
+                cust.y += (cust.targetY - cust.y) * lerpFactor;
+                const waitSec = this.sim.simTime - cust.arrivalTime;
+                this.drawCustomer(cust.x, cust.y, this.getWaitColor(waitSec), waitSec);
+              });
+            }
+          }
+
+          // 6. Draw Customers Actively Being Served at Counters
+          for (let i = 0; i < 5; i++) {
+            const counter = this.sim.counters[i];
+            if (counter.customer) {
+              const cust = counter.customer;
+              const pos = counterPositions[i];
+              cust.targetX = pos.x - 28;
+              cust.targetY = pos.y;
+              cust.x += (cust.targetX - cust.x) * lerpFactor;
+              cust.y += (cust.targetY - cust.y) * lerpFactor;
+              this.drawCustomer(cust.x, cust.y, '#38bdf8', null);
+            }
+          }
+
+          // 7. Update & Draw Exiting Customers
+          for (let i = this.sim.exitingCustomers.length - 1; i >= 0; i--) {
+            const cust = this.sim.exitingCustomers[i];
+            cust.x += (exit.x - cust.x) * (lerpFactor * 0.7);
+            cust.y += (exit.y - cust.y) * (lerpFactor * 0.7);
+            this.drawCustomer(cust.x, cust.y, '#94a3b8', null, 0.65);
+
+            if (Math.hypot(exit.x - cust.x, exit.y - cust.y) < 14) {
+              this.sim.exitingCustomers.splice(i, 1);
+            }
+          }
+        }
+
+        drawZoneBadge(x, y, label, color) {
+          const ctx = this.ctx;
+          ctx.save();
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.5;
+          this.roundRect(ctx, x - 34, y - 16, 68, 32, 6);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = color;
+          ctx.font = '700 10px -apple-system, BlinkMacSystemFont, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, x, y);
+          ctx.restore();
+        }
+
+        drawQueueGuides(layout) {
+          const ctx = this.ctx;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+          ctx.setLineDash([5, 5]);
+          ctx.lineWidth = 1.5;
+
+          if (this.sim.queueMode === 'serpentine') {
+            const leftBound = 125;
+            const rightBound = layout.counterX - 75;
+            const topY = 64;
+            const bottomY = layout.h - 54;
+            const rows = 4;
+            const rowGap = (bottomY - topY) / (rows - 1);
+
+            ctx.beginPath();
+            for (let r = 0; r < rows; r++) {
+              const y = topY + r * rowGap;
+              if (r === 0) {
+                ctx.moveTo(rightBound, y);
+                ctx.lineTo(leftBound, y);
+              } else if (r % 2 === 1) {
+                ctx.lineTo(leftBound, y);
+                ctx.lineTo(rightBound, y);
+              } else {
+                ctx.lineTo(rightBound, y);
+                ctx.lineTo(leftBound, y);
+              }
+            }
+            ctx.stroke();
+
+            // Label
+            ctx.setLineDash([]);
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+            ctx.font = '600 11px sans-serif';
+            ctx.fillText('SINGLE SERPENTINE QUEUE', leftBound, topY - 22);
+          } else {
+            for (let i = 0; i < this.sim.numCounters; i++) {
+              const pos = layout.counterPositions[i];
+              ctx.beginPath();
+              ctx.moveTo(115, pos.y);
+              ctx.lineTo(pos.x - 45, pos.y);
+              ctx.stroke();
+            }
+            ctx.setLineDash([]);
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+            ctx.font = '600 11px sans-serif';
+            ctx.fillText('PARALLEL COUNTER LANES', 120, 26);
+          }
+          ctx.restore();
+        }
+
+        drawCounter(x, y, number, counter) {
+          const ctx = this.ctx;
+          const boxW = 86;
+          const boxH = 42;
+          const left = x - 10;
+          const top = y - boxH / 2;
+
+          ctx.save();
+          // Counter desk
+          ctx.fillStyle = counter.active ? '#1e293b' : 'rgba(30, 41, 59, 0.35)';
+          ctx.strokeStyle = counter.active
+            ? (counter.customer ? '#38bdf8' : 'rgba(148, 163, 184, 0.4)')
+            : 'rgba(148, 163, 184, 0.14)';
+          ctx.lineWidth = counter.customer ? 2 : 1.2;
+          this.roundRect(ctx, left, top, boxW, boxH, 8);
+          ctx.fill();
+          ctx.stroke();
+
+          // Counter title
+          ctx.fillStyle = counter.active ? '#f8fafc' : '#475569';
+          ctx.font = '700 11px sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(`Counter ${number}`, left + 8, top + 15);
+
+          if (!counter.active) {
+            ctx.fillStyle = '#64748b';
+            ctx.font = '600 9px sans-serif';
+            ctx.fillText('CLOSED', left + 8, top + 30);
+          } else if (counter.customer) {
+            // Service progress bar
+            const totalDur = Math.max(0.1, counter.serviceEndTime - counter.serviceStartTime);
+            const elapsed = Math.max(0, this.sim.simTime - counter.serviceStartTime);
+            const pct = Math.min(1, elapsed / totalDur);
+
+            const barX = left + 8;
+            const barY = top + 24;
+            const barW = boxW - 16;
+            const barH = 8;
+
+            ctx.fillStyle = '#0f172a';
+            this.roundRect(ctx, barX, barY, barW, barH, 4);
+            ctx.fill();
+
+            ctx.fillStyle = '#38bdf8';
+            this.roundRect(ctx, barX, barY, Math.max(4, barW * pct), barH, 4);
+            ctx.fill();
+          } else {
+            ctx.fillStyle = '#22c55e';
+            ctx.font = '600 9px sans-serif';
+            ctx.fillText('READY', left + 8, top + 30);
+          }
+
+          ctx.restore();
+        }
+
+        drawCustomer(x, y, fillColor, waitSec, alpha = 1) {
+          const ctx = this.ctx;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+
+          // Subtle glow
+          ctx.beginPath();
+          ctx.arc(x, y, 10.5, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+          ctx.fill();
+
+          // Avatar body
+          ctx.beginPath();
+          ctx.arc(x, y, 8.5, 0, Math.PI * 2);
+          ctx.fillStyle = fillColor;
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = '#0f172a';
+          ctx.stroke();
+
+          // Show wait seconds badge if waiting > 15s
+          if (waitSec !== null && waitSec >= 15) {
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = '700 8px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(`${Math.floor(waitSec)}s`, x, y - 12);
+          }
+
+          ctx.restore();
+        }
+
+        roundRect(ctx, x, y, w, h, r) {
+          ctx.beginPath();
+          ctx.moveTo(x + r, y);
+          ctx.arcTo(x + w, y, x + w, y + h, r);
+          ctx.arcTo(x + w, y + h, x, y + h, r);
+          ctx.arcTo(x, y + h, x, y, r);
+          ctx.arcTo(x, y, x + w, y, r);
+          ctx.closePath();
+        }
+      }
+
+      /**
+       * ======================================================================
+       * 3. REAL-TIME SCROLLING LINE CHART RENDERER
+       * ======================================================================
+       */
+      class QueueChartRenderer {
+        constructor(canvas, sim) {
+          this.canvas = canvas;
+          this.ctx = canvas.getContext('2d');
+          this.sim = sim;
+          this.width = 500;
+          this.height = 185;
+          this.resize();
+        }
+
+        resize() {
+          const rect = this.canvas.parentElement.getBoundingClientRect();
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          this.width = Math.max(240, rect.width);
+          this.height = Math.max(140, rect.height);
+          this.canvas.width = Math.floor(this.width * dpr);
+          this.canvas.height = Math.floor(this.height * dpr);
+          this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        draw() {
+          const ctx = this.ctx;
+          const w = this.width;
+          const h = this.height;
+          const padLeft = 36;
+          const padRight = 14;
+          const padTop = 14;
+          const padBottom = 24;
+          const plotW = w - padLeft - padRight;
+          const plotH = h - padTop - padBottom;
+
+          ctx.clearRect(0, 0, w, h);
+
+          const data = this.sim.history;
+          let maxY = 10;
+          for (const pt of data) {
+            if (pt.qLen > maxY) maxY = pt.qLen;
+          }
+          // Round maxY up to clean multiple of 5
+          maxY = Math.ceil(maxY / 5) * 5;
+
+          // Horizontal Gridlines & Y-Axis Labels
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '11px monospace';
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+
+          const steps = 4;
+          for (let i = 0; i <= steps; i++) {
+            const val = Math.round((maxY / steps) * i);
+            const y = padTop + plotH - (plotH * (val / maxY));
+            ctx.beginPath();
+            ctx.moveTo(padLeft, y);
+            ctx.lineTo(w - padRight, y);
+            ctx.stroke();
+            ctx.fillText(val.toString(), padLeft - 6, y);
+          }
+
+          if (data.length < 2) return;
+
+          const maxT = data[data.length - 1].t;
+          const minT = Math.max(0, maxT - 300); // 5-minute rolling window
+          const spanT = Math.max(30, maxT - minT);
+
+          // Line & Area Fill
+          ctx.save();
+          ctx.beginPath();
+          data.forEach((pt, idx) => {
+            const x = padLeft + ((pt.t - minT) / spanT) * plotW;
+            const y = padTop + plotH - (pt.qLen / maxY) * plotH;
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+
+          // Gradient fill under line
+          const lastX = padLeft + ((data[data.length - 1].t - minT) / spanT) * plotW;
+          const firstX = padLeft + ((data[0].t - minT) / spanT) * plotW;
+          ctx.lineTo(lastX, padTop + plotH);
+          ctx.lineTo(firstX, padTop + plotH);
+          ctx.closePath();
+
+          const grad = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
+          grad.addColorStop(0, 'rgba(56, 189, 248, 0.28)');
+          grad.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
+          ctx.fillStyle = grad;
+          ctx.fill();
+          ctx.restore();
+
+          // X-Axis Time Labels
+          ctx.fillStyle = '#64748b';
+          ctx.font = '10px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(this.formatShortTime(minT), padLeft + 14, h - 8);
+          ctx.fillText(this.formatShortTime(maxT), w - padRight - 14, h - 8);
+        }
+
+        formatShortTime(sec) {
+          const m = Math.floor(sec / 60);
+          const s = Math.floor(sec % 60);
+          return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+      }
+
+      /**
+       * ======================================================================
+       * 4. UI CONTROLLER & DASHBOARD BINDINGS
+       * ======================================================================
+       */
+      const sim = new CanteenSimulation();
+      const floorRenderer = new CanteenRenderer(document.getElementById('canteenCanvas'), sim);
+      const chartRenderer = new QueueChartRenderer(document.getElementById('queueChartCanvas'), sim);
+
+      // DOM References
+      const elClock = document.getElementById('simClock');
+      const btnPlay = document.getElementById('btnPlay');
+      const btnPause = document.getElementById('btnPause');
+      const btnReset = document.getElementById('btnReset');
+      const speedButtons = document.querySelectorAll('.speed-group button');
+
+      const sliderArrival = document.getElementById('sliderArrival');
+      const valArrival = document.getElementById('valArrival');
+      const sliderService = document.getElementById('sliderService');
+      const valService = document.getElementById('valService');
+      const sliderCounters = document.getElementById('sliderCounters');
+      const valCounters = document.getElementById('valCounters');
+      const topologyButtons = document.querySelectorAll('#topologyToggle button');
+      const rhoBadge = document.getElementById('rhoBadge');
+
+      const kpiQueueLen = document.getElementById('kpiQueueLen');
+      const kpiInSystem = document.getElementById('kpiInSystem');
+      const kpiServed = document.getElementById('kpiServed');
+      const kpiThroughput = document.getElementById('kpiThroughput');
+      const kpiAvgWait = document.getElementById('kpiAvgWait');
+      const kpiLittlesLaw = document.getElementById('kpiLittlesLaw');
+      const kpiMaxWait = document.getElementById('kpiMaxWait');
+      const utilContainer = document.getElementById('utilContainer');
+
+      // Build Counter Utilization Rows
+      const utilFillEls = [];
+      const utilPctEls = [];
+      const utilRowEls = [];
+
+      for (let i = 0; i < 5; i++) {
+        const row = document.createElement('div');
+        row.className = 'util-row';
+        row.innerHTML = `
+          <div class="util-meta">
+            <span>Counter ${i + 1}</span>
+            <span id="utilPct${i}" style="font-family:var(--font-mono);">0.0%</span>
+          </div>
+          <div class="util-track">
+            <div class="util-fill" id="utilFill${i}" style="width:0%"></div>
+          </div>
+        `;
+        utilContainer.appendChild(row);
+        utilRowEls.push(row);
+        utilPctEls.push(row.querySelector(`#utilPct${i}`));
+        utilFillEls.push(row.querySelector(`#utilFill${i}`));
+      }
+
+      // Traffic Intensity (rho = lambda / (c * mu)) Calculator
+      function updateTrafficIntensityBadge() {
+        const lambdaPerSec = sim.arrivalRatePerMin / 60;
+        const muPerSec = 1 / sim.avgServiceSec;
+        const rho = lambdaPerSec / (sim.numCounters * muPerSec);
+
+        let statusText = 'Stable';
+        let bg = 'rgba(34, 197, 94, 0.16)';
+        let color = '#22c55e';
+
+        if (rho >= 1.0) {
+          statusText = 'Overloaded';
+          bg = 'rgba(239, 68, 68, 0.18)';
+          color = '#ef4444';
+        } else if (rho >= 0.8) {
+          statusText = 'Heavy Load';
+          bg = 'rgba(234, 179, 8, 0.18)';
+          color = '#eab308';
+        }
+
+        rhoBadge.textContent = `ρ = ${rho.toFixed(2)} (${statusText})`;
+        rhoBadge.style.backgroundColor = bg;
+        rhoBadge.style.color = color;
+      }
+
+      // Playback Event Listeners
+      btnPlay.addEventListener('click', () => {
+        sim.isRunning = true;
+        btnPlay.classList.add('primary');
+        btnPause.classList.remove('primary');
+      });
+
+      btnPause.addEventListener('click', () => {
+        sim.isRunning = false;
+        btnPause.classList.add('primary');
+        btnPlay.classList.remove('primary');
+      });
+
+      btnReset.addEventListener('click', () => {
+        sim.reset();
+        updateDashboardMetrics();
+      });
+
+      speedButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          speedButtons.forEach((b) => b.classList.remove('active-speed'));
+          btn.classList.add('active-speed');
+          sim.speedMultiplier = Number(btn.dataset.speed);
+        });
+      });
+
+      // Parameter Sliders & Topology Toggle
+      sliderArrival.addEventListener('input', (e) => {
+        sim.arrivalRatePerMin = parseFloat(e.target.value);
+        valArrival.textContent = `${sim.arrivalRatePerMin.toFixed(1)} / min`;
+        updateTrafficIntensityBadge();
+      });
+
+      sliderService.addEventListener('input', (e) => {
+        sim.avgServiceSec = parseFloat(e.target.value);
+        valService.textContent = `${sim.avgServiceSec} sec`;
+        updateTrafficIntensityBadge();
+      });
+
+      sliderCounters.addEventListener('input', (e) => {
+        const count = parseInt(e.target.value, 10);
+        sim.setNumCounters(count);
+        valCounters.textContent = `${count} Counter${count > 1 ? 's' : ''}`;
+        updateTrafficIntensityBadge();
+      });
+
+      topologyButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          topologyButtons.forEach((b) => b.classList.remove('selected'));
+          btn.classList.add('selected');
+          sim.setQueueMode(btn.dataset.mode);
+        });
+      });
+
+      // Format HH:MM:SS
+      function formatClock(totalSeconds) {
+        const hrs = Math.floor(totalSeconds / 3600);
+        const mins = Math.floor((totalSeconds % 3600) / 60);
+        const secs = Math.floor(totalSeconds % 60);
+        return [hrs, mins, secs].map((v) => String(v).padStart(2, '0')).join(':');
+      }
+
+      // Live Dashboard Updater
+      function updateDashboardMetrics() {
+        elClock.textContent = formatClock(sim.simTime);
+
+        const qLen = sim.getCurrentQueueLength();
+        const serving = sim.getActiveServingCount();
+        kpiQueueLen.textContent = qLen;
+        kpiInSystem.textContent = `${qLen + serving} total inside canteen`;
+
+        kpiServed.textContent = sim.totalServed;
+        const elapsedMins = sim.simTime / 60;
+        const throughput = elapsedMins > 0.05 ? sim.totalServed / elapsedMins : 0;
+        kpiThroughput.textContent = `${throughput.toFixed(1)} / min effective rate`;
+
+        // Calculate wait time including currently waiting customers for real-time responsiveness
+        let activeWaitSum = 0;
+        let currentLongestActiveWait = 0;
+
+        const inspectWaiting = (cust) => {
+          const w = Math.max(0, sim.simTime - cust.arrivalTime);
+          activeWaitSum += w;
+          if (w > currentLongestActiveWait) currentLongestActiveWait = w;
+        };
+
+        if (sim.queueMode === 'serpentine') {
+          sim.serpentineQueue.forEach(inspectWaiting);
+        } else {
+          for (let i = 0; i < sim.numCounters; i++) {
+            sim.parallelQueues[i].forEach(inspectWaiting);
+          }
+        }
+
+        const totalMeasuredCustomers = sim.totalServed + qLen;
+        const avgWait = totalMeasuredCustomers > 0
+          ? (sim.totalWaitTime + activeWaitSum) / totalMeasuredCustomers
+          : 0;
+        const maxWait = Math.max(sim.maxWaitTime, currentLongestActiveWait);
+
+        kpiAvgWait.textContent = `${avgWait.toFixed(1)}s`;
+        const littlesEst = (sim.arrivalRatePerMin / 60) * avgWait;
+        kpiLittlesLaw.innerHTML = `Little's Law L<sub>q</sub> est: ${littlesEst.toFixed(1)}`;
+        kpiMaxWait.textContent = `${maxWait.toFixed(1)}s`;
+
+        // Per-Counter Utilization Bars
+        for (let i = 0; i < 5; i++) {
+          const counter = sim.counters[i];
+          utilRowEls[i].style.opacity = counter.active ? '1' : '0.38';
+          const pct = sim.simTime > 0
+            ? Math.min(100, (counter.busyTimeAccumulated / sim.simTime) * 100)
+            : 0;
+          utilPctEls[i].textContent = counter.active ? `${pct.toFixed(1)}%` : 'Closed';
+          utilFillEls[i].style.width = `${pct.toFixed(1)}%`;
+          utilFillEls[i].style.backgroundColor =
+            pct > 90 ? '#ef4444' : pct > 75 ? '#eab308' : '#38bdf8';
+        }
+      }
+
+      // Responsive Resize Handling
+      window.addEventListener('resize', () => {
+        floorRenderer.resize();
+        chartRenderer.resize();
+      });
+
+      // Main Animation & Simulation Loop
+      let lastFrameTimestamp = performance.now();
+
+      function mainLoop(now) {
+        const dtReal = Math.min(0.1, (now - lastFrameTimestamp) / 1000);
+        lastFrameTimestamp = now;
+
+        // Advance Discrete-Event Simulation
+        if (sim.isRunning) {
+          sim.step(dtReal * sim.speedMultiplier);
+        }
+
+        // Render Canvases & Metrics
+        floorRenderer.updateAndDraw(dtReal);
+        chartRenderer.draw();
+        updateDashboardMetrics();
+
+        requestAnimationFrame(mainLoop);
+      }
+
+      // Initialize UI state & start loop
+      updateTrafficIntensityBadge();
+      requestAnimationFrame(mainLoop);
+    })();
+  </script>
+</body>
+</html>
